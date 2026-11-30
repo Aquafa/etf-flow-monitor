@@ -5,6 +5,11 @@ on:
     # Farside publishes after US market close; run a few times a day (UTC)
     - cron: "30 1,7,13,19 * * *"
   workflow_dispatch:
+    inputs:
+      force_full:
+        description: "股市:全部 iShares 基金重新整包下載歷史(平常只在歷史不足或每 7 天才下載)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -24,6 +29,10 @@ jobs:
       # 以前就是 continue-on-error 讓股市資料停更 4 個月沒人發現。
       - name: Stock ETF flows from issuers (iShares / SSGA)
         id: stocks
+        # Farside 失敗也照跑股市(兩者獨立);任一步失敗 run 都是紅的
+        if: success() || failure()
+        env:
+          FORCE_FULL: ${{ inputs.force_full && '1' || '' }}
         run: python scripts/scrape_issuers.py
       - name: Commit updated data
         if: always()

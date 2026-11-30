@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import sys
 import time
@@ -223,8 +224,9 @@ def main():
     except Exception as e:  # noqa: BLE001
         errors.append(f"iShares screener: {e}")
     fulls = 0
+    force = os.environ.get("FORCE_FULL") == "1"  # workflow 手動執行可勾選:全部重新整包下載
     for t in ishares:
-        if not needs_full(hist.get(t, {}), full_at.get(t), today):
+        if not force and not needs_full(hist.get(t, {}), full_at.get(t), today):
             continue
         if t not in pids:
             if current or not errors:  # screener 整個掛掉時上面已記過錯
