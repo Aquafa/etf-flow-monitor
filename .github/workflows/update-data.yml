@@ -19,10 +19,14 @@ jobs:
           python-version: "3.12"
       - name: Scrape Farside crypto ETF data
         run: python scripts/scrape.py
-      - name: Scrape Trackinsight stock ETF data
-        run: python scripts/scrape_stocks.py
-        continue-on-error: true
+      # 2026-11-30 起改用 iShares / State Street 官方資料自行計算(Trackinsight 封鎖程式存取)。
+      # 不再 continue-on-error:失敗要讓整個 run 變紅、GitHub 寄失敗通知,
+      # 以前就是 continue-on-error 讓股市資料停更 4 個月沒人發現。
+      - name: Stock ETF flows from issuers (iShares / SSGA)
+        id: stocks
+        run: python scripts/scrape_issuers.py
       - name: Commit updated data
+        if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"

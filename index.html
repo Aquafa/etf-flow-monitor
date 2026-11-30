@@ -197,7 +197,8 @@
   <footer>
     單位：百萬美元（US$m）。括號 / 紅字代表淨流出。加密 ETF 資料來自
     <a href="https://farside.co.uk" target="_blank" rel="noopener">Farside Investors</a>、全球股市 ETF 資料來自
-    <a href="https://www.trackinsight.com" target="_blank" rel="noopener">Trackinsight</a>，
+    iShares／State Street 官方公開資料（流通股數變化 × 淨值自行計算，2026-11-30 起累積）、
+    市場熱力圖見 <a href="heatmap.html">熱力圖頁</a>，
     於每個交易日收盤後更新；此頁面每 30 分鐘自動重新讀取一次。
   </footer>
 </div>
@@ -219,6 +220,7 @@
     return a >= 1000 ? sign + (a / 1000).toFixed(2) + " B" : sign + a.toFixed(1) + " M";
   };
   const fmtCell = v => {
+    if (v === null || v === undefined) return '<span style="color:var(--text-muted)" title="2026-11-30 起改用發行商資料自行累積，歷史還不夠長">累積中</span>';
     if (v === 0) return "0.0";
     const a = Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
     return v < 0 ? "(" + a + ")" : a;
@@ -566,16 +568,27 @@
     }
 
     const h = state.horizon;
-    const list = d.countries.slice().sort((a, b) => b[h] - a[h]);
+    // 2026-11-30 起改用發行商資料自行累積：歷史不足的期間值為 null，先排除
+    const list = d.countries.filter(c => c[h] !== null && c[h] !== undefined).sort((a, b) => b[h] - a[h]);
+    const pending = d.countries.length - list.length;
+    const hName = HORIZON_NAMES[h];
+    const methodNote = d.method === "issuer"
+      ? '<div class="loading-note" style="text-align:left;padding:10px 0">資料來源：iShares／State Street 官方公開資料，以「流通股數變化 × 淨值」自行計算。' +
+        '2026-11-30 起每日累積，' + (pending ? "<b>目前「" + hName + "」還有 " + pending + " 國歷史不足（累積中）</b>，" : "") +
+        "1 週後有週資料、1 個月後有月資料。SPY 有完整歷史。原 Trackinsight 自選清單已停用（該站封鎖程式存取）。</div>"
+      : "";
+    if (!list.length) {
+      content.innerHTML = methodNote + stocksTableHTML(d);
+      return;
+    }
     const top = list[0], bottom = list[list.length - 1];
     const total = list.reduce((s, c) => s + c[h], 0);
-    const hName = HORIZON_NAMES[h];
 
     const seg = d.segments.find(s => s.key === state.region) || d.segments[0];
     const segRows = (state.range ? seg.rows.slice(-state.range) : seg.rows)
       .map(r => ({ date: r.date, total: r.flow, cumulative: r.cumulative }));
 
-    content.innerHTML =
+    content.innerHTML = methodNote +
       '<div class="tiles">' +
       tileHTML("各國合計（" + hName + "）", total) +
       tileHTML("最大流入：" + top.country + "（" + top.ticker + "）", top[h]) +
@@ -943,7 +956,11 @@
       const byTicker = {};
       for (const c of d.stocks.countries) byTicker[c.ticker] = c;
       for (const cl of CLUSTERS) {
-        const members = cl.tickers.map(t => byTicker[t]).filter(Boolean);
+        const members = cl.tickers.map(t => byTicker[t]).filter(c => c && c.flow1w != null && c.flow1m != null);
+        if (!members.length) {
+          clusters.push({ ...cl, members, w: 0, m: 0, sev: "ok", reading: "資料累積中（2026-11-30 起改用發行商資料，約 1 個月後才有週／月比較）。" });
+          continue;
+        }
         const w = members.reduce((s, c) => s + c.flow1w, 0);
         const m = members.reduce((s, c) => s + c.flow1m, 0);
         let sev = "ok", reading;
