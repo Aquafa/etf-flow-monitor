@@ -296,7 +296,8 @@ function drawTreemap(box, groups, max) {
       el.title = t.title || `${t.label} ${fmtPct(t.chg)}`;
       const m = Math.min(t.w, t.h);
       if (t.w > 34 && t.h > 20) {
-        const fs = Math.max(10, Math.min(26, m / 3.6, t.w / Math.max(3, String(t.label).length) * 1.3));
+        const units = [...String(t.label)].reduce((s, ch) => s + (/[⺀-￿]/.test(ch) ? 1 : 0.6), 0); // 中文字寬 1、英數 0.6
+        const fs = Math.max(10, Math.min(26, m / 3.6, (t.w - 8) / Math.max(2, units)));
         el.innerHTML = `<span class="t1" style="font-size:${fs}px">${esc(t.label)}</span>` +
           (t.h > fs * 2.3 && t.w > 40 ? `<span class="t2" style="font-size:${Math.max(9, fs * 0.72)}px">${esc(t.sub != null ? t.sub : fmtPct(t.chg))}</span>` : "");
       }
