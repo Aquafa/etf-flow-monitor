@@ -207,7 +207,7 @@ const store = {
 /* ── 狀態 ── */
 const S = {
   map: store.get("map", "crypto"),
-  sub: { crypto: store.get("sub-crypto", "24h"), us: "SPX500", tw: "cap", global: "all", news: store.get("sub-news", "6h") },
+  sub: { crypto: store.get("sub-crypto", "24h"), us: store.get("sub-us", "SPX500"), tw: "cap", global: "all", news: store.get("sub-news", "6h") },
   redUp: store.get("redUp", "0") === "1",
   lang: "all", topic: null,
   feed: null, crypto: null, cryptoErr: null,
@@ -393,13 +393,14 @@ function renderStrip() {
 /* ── 主圖 ── */
 const SUBS = {
   crypto: () => (S.crypto ? S.crypto.windows : ["1h", "24h", "7d"]).map(w => [w, { "1h": "1 小時", "24h": "24 小時", "7d": "7 天" }[w]]),
-  // TradingView 舊版嵌入的 dataSource 代碼只確認過 SPX500;其他代碼(那指/道瓊)實測載入不出來,先不放
-  us: () => [],
+  // TradingView dataSource 代碼(2026-11-30 從官方 wizard 原始碼取得並實測可渲染)
+  us: () => US_SRC.map(([k, n]) => [k, n]),
   tw: () => [],
   global: () => [],
   news: () => [["1h", "1 小時"], ["6h", "6 小時"], ["24h", "24 小時"]],
 };
-const TITLES = { crypto: "幣圈熱力圖", us: "美股熱力圖（標普 500）", tw: "台股熱力圖（市值前 90 大上市）", global: "全球指數・宏觀", news: "新聞熱度" };
+const US_SRC = [["SPX500", "標普 500"], ["NASDAQ100", "那斯達克 100"], ["DJDJI", "道瓊 30"]];
+const TITLES = { crypto: "幣圈熱力圖", us: "美股熱力圖", tw: "台股熱力圖（市值前 90 大上市）", global: "全球指數・宏觀", news: "新聞熱度" };
 
 function renderSubTabs() {
   const subs = SUBS[S.map]();
@@ -409,7 +410,8 @@ function renderSubTabs() {
 }
 let tvLoaded = null;
 function renderMap() {
-  document.getElementById("mapTitle").textContent = TITLES[S.map];
+  if (S.map === "us" && !US_SRC.some(([k]) => k === S.sub.us)) S.sub.us = "SPX500";
+  document.getElementById("mapTitle").textContent = TITLES[S.map] + (S.map === "us" ? "（" + US_SRC.find(([k]) => k === S.sub.us)[1] + "）" : "");
   document.querySelectorAll("#mapTabs .pill").forEach(b => b.classList.toggle("active", b.dataset.map === S.map));
   renderSubTabs();
   const box = document.getElementById("mapBox"), note = document.getElementById("mapNote");
