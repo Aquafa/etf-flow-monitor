@@ -1,3 +1,7 @@
 data/*.html
 __pycache__/
 report-tmp/
+
+feed/sample-feed.json
+feed/out/
+feed/cache/

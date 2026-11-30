@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>市場熱力圖</title>
+<style>
+  :root {
+    color-scheme: light;
+    --surface-1: #fcfcfb;
+    --plane: #f9f9f7;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted: #898781;
+    --grid: #e1e0d9;
+    --border: rgba(11,11,11,0.10);
+    --warn: #b86a00;
+    --pill-active-bg: #0b0b0b;
+    --pill-active-fg: #fcfcfb;
+    --tile-gap: #f9f9f7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --surface-1: #1a1a19;
+      --plane: #0d0d0d;
+      --text-primary: #ffffff;
+      --text-secondary: #c3c2b7;
+      --text-muted: #898781;
+      --grid: #2c2c2a;
+      --border: rgba(255,255,255,0.10);
+      --warn: #f0a030;
+      --pill-active-bg: #ffffff;
+      --pill-active-fg: #1a1a19;
+      --tile-gap: #0d0d0d;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --surface-1: #1a1a19;
+    --plane: #0d0d0d;
+    --text-primary: #ffffff;
+    --text-secondary: #c3c2b7;
+    --text-muted: #898781;
+    --grid: #2c2c2a;
+    --border: rgba(255,255,255,0.10);
+    --warn: #f0a030;
+    --pill-active-bg: #ffffff;
+    --pill-active-fg: #1a1a19;
+    --tile-gap: #0d0d0d;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: var(--plane); color: var(--text-primary);
+    font-family: system-ui, -apple-system, "Segoe UI", "Microsoft JhengHei", sans-serif; line-height: 1.5;
+  }
+  a { color: inherit; }
+  .wrap { max-width: 1440px; margin: 0 auto; padding: 20px 16px 48px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  h1 { font-size: 20px; font-weight: 650; }
+  h1 a { font-size: 13px; font-weight: 400; color: var(--text-muted); margin-left: 10px; text-decoration: none; }
+  h1 a:hover { color: var(--text-primary); }
+  .meta { font-size: 12px; color: var(--text-muted); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .meta .stale { color: var(--warn); font-weight: 600; }
+  .pills { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pill {
+    border: 1px solid var(--border); background: var(--surface-1); color: var(--text-secondary);
+    border-radius: 999px; padding: 4px 12px; font-size: 13px; cursor: pointer; font-family: inherit;
+  }
+  .pill:hover { color: var(--text-primary); }
+  .pill.active { background: var(--pill-active-bg); color: var(--pill-active-fg); border-color: transparent; font-weight: 600; }
+  .pill.sm { padding: 2px 10px; font-size: 12px; }
+
+  /* 頂部指標條 */
+  .strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; margin-bottom: 14px; }
+  .kpi { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; min-width: 0; }
+  .kpi .n { font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kpi .v { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .kpi .c { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .kpi svg { display: block; width: 100%; height: 22px; margin-top: 2px; }
+  @media (max-width: 640px) {
+    .strip { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    .kpi { padding: 5px 7px; border-radius: 8px; }
+    .kpi .n { font-size: 11px; }
+    .kpi .v { font-size: 13px; }
+    .kpi .c { font-size: 11px; }
+    .kpi .c span { display: none; }
+    .kpi svg { display: none; }
+    .tm, .tv-box { height: 62vh; min-height: 320px; }
+  }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  @media (min-width: 980px) { .layout { grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr); } }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 12px; min-width: 0; }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .card-head h2 { font-size: 15px; font-weight: 650; }
+  .sub { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: space-between; margin-bottom: 8px; min-height: 26px; }
+  .note { font-size: 12px; color: var(--text-muted); }
+
+  /* 熱力圖 */
+  .tm { position: relative; width: 100%; height: min(68vh, 600px); min-height: 360px; overflow: hidden; border-radius: 8px; background: var(--tile-gap); }
+  .tm .grp { position: absolute; font-size: 11px; color: var(--text-secondary); padding: 0 4px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  .tm .tile {
+    position: absolute; overflow: hidden; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; border: 1px solid var(--tile-gap); cursor: default; line-height: 1.15; text-decoration: none;
+  }
+  .tm a.tile { cursor: pointer; }
+  .tm .tile:hover { outline: 2px solid #fff; outline-offset: -2px; z-index: 2; }
+  .tm .tile .t1 { font-weight: 650; white-space: nowrap; }
+  .tm .tile .t2 { opacity: .92; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tm .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--text-muted); font-size: 14px; padding: 20px; text-align: center; }
+  .legend { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-muted); margin-top: 8px; }
+  .legend .bar { flex: 0 1 220px; height: 8px; border-radius: 4px; }
+  .tv-box { width: 100%; height: min(68vh, 600px); min-height: 360px; }
+
+  /* 全球指數格 */
+  .gl { display: grid; gap: 12px; }
+  .gl h3 { font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; font-weight: 600; }
+  .gl .row { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; }
+  .gl .cell { border-radius: 8px; padding: 8px 10px; color: #fff; min-width: 0; }
+  .gl .cell .n { font-size: 12px; opacity: .9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gl .cell .c { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .gl .cell .v { font-size: 11px; opacity: .85; font-variant-numeric: tabular-nums; }
+  .gl .cell svg { display: block; width: 100%; height: 20px; margin-top: 2px; }
+
+  /* 新聞 */
+  .news-list { list-style: none; max-height: calc(min(68vh, 600px) + 130px); overflow-y: auto; margin: 0 -4px; padding: 0 4px; }
+  .news-list li { padding: 8px 0; border-bottom: 1px solid var(--grid); }
+  .news-list li:last-child { border-bottom: 0; }
+  .news-list .top { display: flex; gap: 6px; align-items: center; font-size: 11px; color: var(--text-muted); flex-wrap: wrap; }
+  .news-list a { text-decoration: none; font-size: 14px; display: block; margin-top: 2px; }
+  .news-list a:hover { text-decoration: underline; }
+  .chip { font-size: 11px; border: 1px solid var(--border); border-radius: 999px; padding: 0 7px; color: var(--text-secondary); cursor: pointer; background: transparent; font-family: inherit; }
+  .chip:hover { color: var(--text-primary); }
+  .badge { font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 5px; color: #fff; }
+  .filter-on { display: none; font-size: 12px; margin-bottom: 6px; }
+  .filter-on.show { display: flex; gap: 6px; align-items: center; }
+  footer { margin-top: 18px; font-size: 12px; color: var(--text-muted); line-height: 1.7; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>市場熱力圖<a href="./">← ETF 資金流向</a></h1>
+    <div class="meta">
+      <span id="feedAge">載入中…</span>
+      <button class="pill sm" id="colorBtn" title="切換漲跌配色">綠漲紅跌</button>
+      <button class="pill sm" id="themeBtn">主題：自動</button>
+    </div>
+  </header>
+
+  <div class="strip" id="strip"></div>
+
+  <div class="layout">
+    <section class="card">
+      <div class="card-head">
+        <h2 id="mapTitle">熱力圖</h2>
+        <div class="pills" id="mapTabs" role="tablist">
+          <button class="pill active" data-map="crypto" role="tab">幣圈</button>
+          <button class="pill" data-map="us" role="tab">美股</button>
+          <button class="pill" data-map="tw" role="tab">台股</button>
+          <button class="pill" data-map="global" role="tab">全球</button>
+          <button class="pill" data-map="news" role="tab">新聞熱度</button>
+        </div>
+      </div>
+      <div class="sub">
+        <div class="pills" id="subTabs"></div>
+        <span class="note" id="mapNote"></span>
+      </div>
+      <div id="mapBox"></div>
+      <div class="legend" id="legend"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>即時新聞</h2>
+        <div class="pills" id="langTabs">
+          <button class="pill sm active" data-lang="all">全部</button>
+          <button class="pill sm" data-lang="zh">中文</button>
+          <button class="pill sm" data-lang="en">英文</button>
+          <button class="pill sm" data-lang="brk">只看利多/利空</button>
+        </div>
+      </div>
+      <div class="filter-on" id="filterOn"></div>
+      <ul class="news-list" id="newsList"><li class="note">載入中…</li></ul>
+    </section>
+  </div>
+
+  <footer>
+    幣圈：<a href="https://www.coingecko.com" target="_blank" rel="noopener">CoinGecko</a>（失敗時改用幣安）・每分鐘更新｜
+    美股：TradingView 免費嵌入元件｜台股：證交所公開報價｜全球指數：Yahoo Finance｜
+    新聞：鉅亨網、經濟日報、動區、CoinDesk、Cointelegraph、The Block、Decrypt、CNBC、MarketWatch、BBC。<br>
+    台股、全球指數、新聞由主機每 5 分鐘收集一次；新聞的主題與「利多／利空」是<b>關鍵字規則</b>判斷（不經 AI），
+    只看標題用字，像「跌深反彈」這種同時有多空字眼的會判成中性，僅供快速掃描，請點進原文確認。
+  </footer>
+</div>
+
+<script>
+"use strict";
+const params = new URLSearchParams(location.search);
+const FEED_URL = params.get("feed") || "https://raw.githubusercontent.com/Aquafa/etf-flow-monitor/feed/feed.json";
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("hm-" + k); return v === null ? d : v; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem("hm-" + k, v); } catch (e) {} },
+};
+
+/* ── 狀態 ── */
+const S = {
+  map: store.get("map", "crypto"),
+  sub: { crypto: store.get("sub-crypto", "24h"), us: "SPX500", tw: "cap", global: "all", news: store.get("sub-news", "6h") },
+  redUp: store.get("redUp", "0") === "1",
+  lang: "all", topic: null,
+  feed: null, crypto: null, cryptoErr: null,
+};
+
+/* ── 顏色 ── */
+const UP = ["#414554", "#35764e", "#2f9e4f", "#30cc5a"];
+const DOWN = ["#414554", "#8b444e", "#bf4045", "#f63538"];
+function hex2rgb(h) { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
+function mix(a, b, t) { const A = hex2rgb(a), B = hex2rgb(b); return "rgb(" + A.map((x, i) => Math.round(x + (B[i] - x) * t)).join(",") + ")"; }
+function heat(chg, max) {
+  if (chg == null || isNaN(chg)) return "#55575f";
+  const t = Math.max(-1, Math.min(1, chg / max));
+  const pal = (t >= 0) !== S.redUp ? UP : DOWN;
+  const x = Math.abs(t) * 3, i = Math.min(2, Math.floor(x));
+  return mix(pal[i], pal[i + 1], x - i);
+}
+function chgColor(chg) { // 文字用
+  if (chg == null || Math.abs(chg) < 0.005) return "var(--text-muted)";
+  return (chg > 0) !== S.redUp ? "#2f9e4f" : "#e34948";
+}
+function fmtPct(x, d = 2) { return x == null || isNaN(x) ? "—" : (x > 0 ? "+" : "") + x.toFixed(d) + "%"; }
+function fmtNum(x) {
+  if (x == null) return "—";
+  const a = Math.abs(x);
+  return x.toLocaleString("en-US", { maximumFractionDigits: a >= 1000 ? 0 : a >= 10 ? 2 : a >= 1 ? 3 : 5 });
+}
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function legend(max, unit = "%") {
+  const stops = [-1, -0.66, -0.33, 0, 0.33, 0.66, 1].map(t => heat(t * max, max)).join(",");
+  document.getElementById("legend").innerHTML =
+    `<span>${unit === "%" ? "-" + max + "%" : unit}</span><span class="bar" style="background:linear-gradient(90deg,${stops})"></span><span>${unit === "%" ? "+" + max + "%" : ""}</span>`;
+}
+function spark(arr, color) {
+  if (!arr || arr.length < 2) return "";
+  const mn = Math.min(...arr), mx = Math.max(...arr), r = mx - mn || 1;
+  const pts = arr.map((v, i) => `${(i / (arr.length - 1) * 100).toFixed(1)},${(20 - (v - mn) / r * 18 - 1).toFixed(1)}`).join(" ");
+  return `<svg viewBox="0 0 100 20" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+/* ── Squarified treemap ── */
+function squarify(items, x, y, w, h) {
+  const total = items.reduce((s, i) => s + i.v, 0);
+  if (!total || w <= 0 || h <= 0) return [];
+  const scale = w * h / total, nodes = items.map(i => ({ ...i, a: i.v * scale })), out = [];
+  let rx = x, ry = y, rw = w, rh = h, row = [];
+  const worst = (r, side) => {
+    const s = r.reduce((a, n) => a + n.a, 0); let mx = 0, mn = Infinity;
+    for (const n of r) { mx = Math.max(mx, n.a); mn = Math.min(mn, n.a); }
+    return Math.max(side * side * mx / (s * s), (s * s) / (side * side * mn));
+  };
+  const lay = r => {
+    const s = r.reduce((a, n) => a + n.a, 0);
+    if (rw >= rh) { const cw = s / rh; let cy = ry; for (const n of r) { const nh = n.a / cw; out.push({ ...n, x: rx, y: cy, w: cw, h: nh }); cy += nh; } rx += cw; rw -= cw; }
+    else { const ch = s / rw; let cx = rx; for (const n of r) { const nw = n.a / ch; out.push({ ...n, x: cx, y: ry, w: nw, h: ch }); cx += nw; } ry += ch; rh -= ch; }
+  };
+  let i = 0;
+  while (i < nodes.length) {
+    const side = Math.min(rw, rh), n = nodes[i];
+    if (!row.length || worst([...row, n], side) <= worst(row, side)) { row.push(n); i++; }
+    else { lay(row); row = []; }
+  }
+  if (row.length) lay(row);
+  return out;
+}
+
+/* 畫 treemap:groups = [{name, items:[{v, label, sub, chg, href, title}]}](groups 只有一組且無名稱 = 單層) */
+function drawTreemap(box, groups, max) {
+  box.innerHTML = "";
+  const W = box.clientWidth, H = box.clientHeight;
+  const gs = groups.map(g => ({ ...g, v: g.items.reduce((s, i) => s + i.v, 0) })).filter(g => g.v > 0).sort((a, b) => b.v - a.v);
+  if (!gs.length) { box.innerHTML = '<div class="empty">沒有資料</div>'; return; }
+  const frag = document.createDocumentFragment();
+  const single = gs.length === 1 && !gs[0].name;
+  for (const g of squarify(gs, 0, 0, W, H)) {
+    const head = single || g.h < 40 || g.w < 50 ? 0 : 16;
+    if (head) {
+      const d = document.createElement("div"); d.className = "grp";
+      Object.assign(d.style, { left: g.x + "px", top: g.y + "px", width: g.w + "px" }); d.textContent = g.name; frag.appendChild(d);
+    }
+    const items = g.items.filter(i => i.v > 0).sort((a, b) => b.v - a.v);
+    for (const t of squarify(items, g.x, g.y + head, g.w, g.h - head)) {
+      const el = document.createElement(t.href ? "a" : "div"); el.className = "tile";
+      if (t.href) { el.href = t.href; el.target = "_blank"; el.rel = "noopener"; }
+      Object.assign(el.style, { left: t.x + "px", top: t.y + "px", width: t.w + "px", height: t.h + "px", background: t.color || heat(t.chg, max) });
+      el.title = t.title || `${t.label} ${fmtPct(t.chg)}`;
+      const m = Math.min(t.w, t.h);
+      if (t.w > 34 && t.h > 20) {
+        const fs = Math.max(10, Math.min(26, m / 3.6, t.w / Math.max(3, String(t.label).length) * 1.3));
+        el.innerHTML = `<span class="t1" style="font-size:${fs}px">${esc(t.label)}</span>` +
+          (t.h > fs * 2.3 && t.w > 40 ? `<span class="t2" style="font-size:${Math.max(9, fs * 0.72)}px">${esc(t.sub != null ? t.sub : fmtPct(t.chg))}</span>` : "");
+      }
+      frag.appendChild(el);
+    }
+  }
+  box.appendChild(frag);
+}
+
+/* ── 資料:大阪 feed ── */
+async function loadFeed() {
+  try {
+    const r = await fetch(FEED_URL + (FEED_URL.includes("?") ? "&" : "?") + "_=" + Math.floor(Date.now() / 60000), { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    S.feed = await r.json();
+  } catch (e) {
+    if (!S.feed) document.getElementById("feedAge").textContent = "主機資料載入失敗（" + e.message + "）";
+  }
+  renderFeedAge(); renderStrip(); renderNews();
+  if (["tw", "global", "news"].includes(S.map)) renderMap();
+}
+function renderFeedAge() {
+  const el = document.getElementById("feedAge");
+  if (!S.feed) return;
+  const mins = Math.round((Date.now() / 1000 - S.feed.updated) / 60);
+  const t = new Date(S.feed.updated * 1000).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit", hour12: false });
+  el.innerHTML = mins > 20
+    ? `<span class="stale">⚠ 主機資料 ${mins} 分鐘沒更新（最後 ${t}）</span>`
+    : `主機資料 ${t} 更新（${mins <= 0 ? "剛剛" : mins + " 分鐘前"}）`;
+}
+
+/* ── 資料:幣圈 ── */
+const STABLE = new Set(["usdt", "usdc", "usde", "dai", "fdusd", "usds", "pyusd", "tusd", "usd1", "bsc-usd", "usdt0", "usdtb", "rlusd", "susde",
+  "busd", "usdp", "gusd", "frax", "lusd", "usdd", "usdx", "eurc", "eurt", "buidl", "usyc", "usdg", "syrupusdc", "ustb", "bfusd", "xusd"]);
+const WRAPPED = /^(w|cb|st|wst|we|r|m|ez|rs|jito|bn|cl|t|l|solv|wb|sol)?(btc|eth|sol|bnb)$/i;
+function cryptoOk(c) {
+  const s = (c.symbol || "").toLowerCase();
+  if (STABLE.has(s) || /wrapped|staked|bridged|restaked|liquid staking/i.test(c.name)) return false;
+  if (WRAPPED.test(s) && !["btc", "eth", "sol", "bnb"].includes(s)) return false;
+  if (c.current_price > 0.97 && c.current_price < 1.03 && /usd|eur/i.test(s)) return false;
+  return true;
+}
+async function loadCrypto() {
+  try {
+    const r = await fetch("https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=100&page=1&price_change_percentage=1h,24h,7d");
+    if (!r.ok) throw new Error("CoinGecko HTTP " + r.status);
+    const d = await r.json();
+    S.crypto = {
+      src: "CoinGecko・方塊大小＝市值", windows: ["1h", "24h", "7d"],
+      items: d.filter(cryptoOk).slice(0, 60).map(c => ({
+        sym: c.symbol.toUpperCase(), name: c.name, v: c.market_cap, p: c.current_price, id: c.id,
+        ch: { "1h": c.price_change_percentage_1h_in_currency, "24h": c.price_change_percentage_24h_in_currency, "7d": c.price_change_percentage_7d_in_currency },
+      })),
+    };
+    S.cryptoErr = null;
+  } catch (e) {
+    try { // 備援:幣安 24h(用成交額當大小)
+      const r = await fetch("https://api.binance.com/api/v3/ticker/24hr");
+      const d = await r.json();
+      const lev = /(UP|DOWN|BULL|BEAR)USDT$/;
+      S.crypto = {
+        src: "幣安（CoinGecko 暫時失敗）・方塊大小＝24h 成交額", windows: ["24h"],
+        items: d.filter(t => t.symbol.endsWith("USDT") && !lev.test(t.symbol))
+          .map(t => ({ sym: t.symbol.slice(0, -4), v: +t.quoteVolume, p: +t.lastPrice, ch: { "24h": +t.priceChangePercent } }))
+          .filter(t => !STABLE.has(t.sym.toLowerCase()) && !(t.p > 0.97 && t.p < 1.03))
+          .sort((a, b) => b.v - a.v).slice(0, 60),
+      };
+      S.cryptoErr = null;
+    } catch (e2) { S.cryptoErr = e.message; }
+  }
+  renderStrip();
+  if (S.map === "crypto") renderMap();
+}
+
+/* ── 頂部指標條 ── */
+const STRIP = ["^TWII", "ES=F", "NQ=F", "^N225", "^KS11", "^HSI", "GC=F", "CL=F", "DX-Y.NYB", "^TNX", "^VIX"];
+function renderStrip() {
+  const out = [];
+  if (S.crypto) for (const sym of ["BTC", "ETH"]) {
+    const c = S.crypto.items.find(i => i.sym === sym);
+    if (c) out.push({ name: sym === "BTC" ? "比特幣" : "以太幣", p: c.p, chg: c.ch["24h"], sub: "24h" });
+  }
+  if (S.feed) for (const s of STRIP) {
+    const x = S.feed.indices.find(i => i.sym === s);
+    if (x) out.push({ name: x.name, p: x.p, chg: x.chg, spark: x.spark });
+  }
+  document.getElementById("strip").innerHTML = out.map(k =>
+    `<div class="kpi"><div class="n">${esc(k.name)}</div><div class="v">${fmtNum(k.p)}</div>` +
+    `<div class="c" style="color:${chgColor(k.chg)}">${fmtPct(k.chg)}${k.sub ? ' <span style="color:var(--text-muted);font-weight:400">' + k.sub + "</span>" : ""}</div>` +
+    (k.spark ? spark(k.spark, chgColor(k.chg)) : "") + "</div>").join("");
+}
+
+/* ── 主圖 ── */
+const SUBS = {
+  crypto: () => (S.crypto ? S.crypto.windows : ["1h", "24h", "7d"]).map(w => [w, { "1h": "1 小時", "24h": "24 小時", "7d": "7 天" }[w]]),
+  // TradingView 舊版嵌入的 dataSource 代碼只確認過 SPX500;其他代碼(那指/道瓊)實測載入不出來,先不放
+  us: () => [],
+  tw: () => [],
+  global: () => [],
+  news: () => [["1h", "1 小時"], ["6h", "6 小時"], ["24h", "24 小時"]],
+};
+const TITLES = { crypto: "幣圈熱力圖", us: "美股熱力圖（標普 500）", tw: "台股熱力圖（市值前 90 大上市）", global: "全球指數・宏觀", news: "新聞熱度" };
+
+function renderSubTabs() {
+  const subs = SUBS[S.map]();
+  if (S.map === "crypto" && S.crypto && !S.crypto.windows.includes(S.sub.crypto)) S.sub.crypto = "24h";
+  document.getElementById("subTabs").innerHTML = subs.map(([k, n]) =>
+    `<button class="pill sm${S.sub[S.map] === k ? " active" : ""}" data-sub="${k}">${n}</button>`).join("");
+}
+let tvLoaded = null;
+function renderMap() {
+  document.getElementById("mapTitle").textContent = TITLES[S.map];
+  document.querySelectorAll("#mapTabs .pill").forEach(b => b.classList.toggle("active", b.dataset.map === S.map));
+  renderSubTabs();
+  const box = document.getElementById("mapBox"), note = document.getElementById("mapNote");
+  const lg = document.getElementById("legend");
+  lg.innerHTML = "";
+
+  if (S.map === "us") {
+    const key = S.sub.us + "|" + S.redUp + "|" + isDark();
+    if (tvLoaded === key && box.querySelector(".tv-box")) return;
+    tvLoaded = key;
+    note.textContent = "TradingView・方塊大小＝市值・顏色＝今日漲跌（TradingView 固定綠漲紅跌）";
+    box.innerHTML = '<div class="tv-box"><div class="tradingview-widget-container" style="height:100%;width:100%"><div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div></div></div>';
+    const s = document.createElement("script");
+    s.src = "https://s3.tradingview.com/external-embedding/embed-widget-stock-heatmap.js"; s.async = true;
+    s.innerHTML = JSON.stringify({
+      exchanges: [], dataSource: S.sub.us, grouping: "sector", blockSize: "market_cap_basic", blockColor: "change",
+      locale: "zh_TW", symbolUrl: "", colorTheme: isDark() ? "dark" : "light", hasTopBar: false, isDataSetEnabled: false,
+      isZoomEnabled: true, hasSymbolTooltip: true, isMonoSize: false, width: "100%", height: "100%",
+    });
+    box.querySelector(".tradingview-widget-container").appendChild(s);
+    return;
+  }
+  tvLoaded = null;
+
+  if (S.map === "crypto") {
+    if (!S.crypto) { box.innerHTML = `<div class="tm"><div class="empty">${S.cryptoErr ? "幣圈資料載入失敗：" + esc(S.cryptoErr) : "載入中…"}</div></div>`; note.textContent = ""; return; }
+    const w = S.sub.crypto, max = { "1h": 2, "24h": 6, "7d": 15 }[w];
+    note.textContent = S.crypto.src;
+    box.innerHTML = '<div class="tm"></div>';
+    drawTreemap(box.firstChild, [{ items: S.crypto.items.map(c => ({
+      v: c.v, label: c.sym, chg: c.ch[w],
+      href: c.id ? "https://www.coingecko.com/coins/" + c.id : "https://www.binance.com/zh-TC/trade/" + c.sym + "_USDT",
+      title: `${c.name || c.sym}　$${fmtNum(c.p)}\n1h ${fmtPct(c.ch["1h"])}　24h ${fmtPct(c.ch["24h"])}　7d ${fmtPct(c.ch["7d"])}`,
+    })) }], max);
+    legend(max);
+    return;
+  }
+
+  if (!S.feed) { box.innerHTML = '<div class="tm"><div class="empty">載入中…</div></div>'; return; }
+
+  if (S.map === "tw") {
+    const tw = S.feed.tw || {};
+    const idx = tw.index ? `加權指數 ${fmtNum(tw.index.p)}（${fmtPct(tw.index.chg)}）・` : "";
+    note.textContent = idx + "報價時間 " + (tw.time || "—").replace(/^(\d{4})(\d{2})(\d{2})/, "$2/$3") + "・方塊大小＝市值";
+    const by = {};
+    for (const s of tw.stocks || []) (by[s.ind] = by[s.ind] || []).push({
+      v: s.cap, label: s.n, chg: s.chg, href: "https://tw.stock.yahoo.com/quote/" + s.c + ".TW",
+      title: `${s.c} ${s.n}（${s.ind}）\n${fmtNum(s.p)}　${fmtPct(s.chg)}\n市值約 ${Math.round(s.cap).toLocaleString()} 億`,
+    });
+    box.innerHTML = '<div class="tm"></div>';
+    drawTreemap(box.firstChild, Object.entries(by).map(([name, items]) => ({ name, items })), 5);
+    legend(5);
+    return;
+  }
+
+  if (S.map === "global") {
+    note.textContent = "Yahoo Finance・今日漲跌（收盤市場顯示最後交易日）";
+    const regions = ["亞太", "美洲", "歐洲", "宏觀"];
+    box.innerHTML = '<div class="gl">' + regions.map(r => {
+      const xs = S.feed.indices.filter(i => i.region === r);
+      return xs.length ? `<div><h3>${r}</h3><div class="row">` + xs.map(x =>
+        `<div class="cell" style="background:${heat(x.chg, 2)}" title="${esc(x.sym)}"><div class="n">${esc(x.name)}</div>` +
+        `<div class="c">${fmtPct(x.chg)}</div><div class="v">${fmtNum(x.p)}</div>${spark(x.spark, "rgba(255,255,255,.85)")}</div>`).join("") + "</div></div>" : "";
+    }).join("") + "</div>";
+    legend(2);
+    return;
+  }
+
+  if (S.map === "news") {
+    const hrs = { "1h": 1, "6h": 6, "24h": 24 }[S.sub.news];
+    const since = Date.now() / 1000 - hrs * 3600;
+    const agg = {};
+    for (const n of S.feed.news) {
+      if (n.t < since) continue;
+      for (const t of n.tags) { const a = agg[t] = agg[t] || { n: 0, s: 0 }; a.n++; a.s += n.s; }
+    }
+    const items = Object.entries(agg).map(([k, a]) => ({
+      v: a.n, label: k, chg: a.s / a.n, sub: `${a.n} 則・${a.s > 0 ? "偏多" : a.s < 0 ? "偏空" : "中性"}`,
+      title: `${k}：${a.n} 則，利多−利空＝${a.s}\n點一下只看這個主題的新聞`, topic: k,
+    }));
+    note.textContent = "方塊大小＝新聞則數・顏色＝標題多空用字（關鍵字規則）・點方塊篩選右側新聞";
+    box.innerHTML = '<div class="tm"></div>';
+    if (!items.length) { box.firstChild.innerHTML = '<div class="empty">這段時間沒有可分類的新聞</div>'; return; }
+    drawTreemap(box.firstChild, [{ items }], 0.6);
+    box.querySelectorAll(".tile").forEach((el, i) => {
+      el.style.cursor = "pointer";
+      el.addEventListener("click", () => setTopic(el.title.split("：")[0]));
+    });
+    document.getElementById("legend").innerHTML = '<span>偏空</span><span class="bar" style="background:linear-gradient(90deg,' +
+      [-1, -0.5, 0, 0.5, 1].map(t => heat(t * 0.6, 0.6)).join(",") + ')"></span><span>偏多</span>';
+  }
+}
+function isDark() {
+  const t = document.documentElement.getAttribute("data-theme");
+  return t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+}
+
+/* ── 新聞列表 ── */
+function setTopic(t) { S.topic = t; renderNews(); document.getElementById("newsList").scrollTop = 0; }
+function relTime(t) {
+  const m = Math.round((Date.now() / 1000 - t) / 60);
+  if (m < 1) return "剛剛";
+  if (m < 60) return m + " 分鐘前";
+  return new Date(t * 1000).toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+}
+function renderNews() {
+  const ul = document.getElementById("newsList");
+  if (!S.feed) return;
+  const fo = document.getElementById("filterOn");
+  fo.className = "filter-on" + (S.topic ? " show" : "");
+  fo.innerHTML = S.topic ? `只看「${esc(S.topic)}」<button class="chip" id="clearTopic">✕ 清除</button>` : "";
+  let xs = S.feed.news;
+  if (S.lang === "zh" || S.lang === "en") xs = xs.filter(n => n.lang === S.lang);
+  if (S.lang === "brk") xs = xs.filter(n => n.s !== 0);
+  if (S.topic) xs = xs.filter(n => n.tags.includes(S.topic));
+  xs = xs.slice(0, 120);
+  if (!xs.length) { ul.innerHTML = '<li class="note">沒有符合的新聞</li>'; return; }
+  ul.innerHTML = xs.map(n => {
+    const mark = n.s ? `<span class="badge" style="background:${heat(n.s, 1)}">${n.s > 0 ? "利多" : "利空"}</span>` : "";
+    const brk = n.brk ? '<span class="badge" style="background:#b86a00">快訊</span>' : "";
+    const tags = n.tags.slice(0, 3).map(t => `<button class="chip" data-topic="${esc(t)}">${esc(t)}</button>`).join("");
+    return `<li><div class="top">${brk}${mark}<span>${relTime(n.t)}</span><span>・${esc(n.src)}</span>${tags}</div>` +
+      `<a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a></li>`;
+  }).join("");
+}
+
+/* ── 事件 ── */
+document.getElementById("mapTabs").addEventListener("click", e => {
+  const b = e.target.closest("[data-map]"); if (!b) return;
+  S.map = b.dataset.map; store.set("map", S.map); renderMap();
+});
+document.getElementById("subTabs").addEventListener("click", e => {
+  const b = e.target.closest("[data-sub]"); if (!b) return;
+  S.sub[S.map] = b.dataset.sub; store.set("sub-" + S.map, b.dataset.sub); renderMap();
+});
+document.getElementById("langTabs").addEventListener("click", e => {
+  const b = e.target.closest("[data-lang]"); if (!b) return;
+  S.lang = b.dataset.lang;
+  document.querySelectorAll("#langTabs .pill").forEach(x => x.classList.toggle("active", x === b));
+  renderNews();
+});
+document.getElementById("newsList").addEventListener("click", e => {
+  const b = e.target.closest("[data-topic]"); if (b) setTopic(b.dataset.topic);
+});
+document.getElementById("filterOn").addEventListener("click", e => { if (e.target.id === "clearTopic") setTopic(null); });
+const colorBtn = document.getElementById("colorBtn");
+function syncColorBtn() { colorBtn.textContent = S.redUp ? "紅漲綠跌" : "綠漲紅跌"; }
+colorBtn.addEventListener("click", () => {
+  S.redUp = !S.redUp; store.set("redUp", S.redUp ? "1" : "0"); syncColorBtn();
+  renderStrip(); renderNews(); if (S.map !== "us") renderMap();
+});
+const themes = [null, "light", "dark"], themeNames = ["自動", "淺色", "深色"];
+let themeIdx = Math.max(0, themes.indexOf(store.get("theme", null)));
+function applyTheme() {
+  if (themes[themeIdx]) document.documentElement.setAttribute("data-theme", themes[themeIdx]);
+  else document.documentElement.removeAttribute("data-theme");
+  document.getElementById("themeBtn").textContent = "主題：" + themeNames[themeIdx];
+}
+document.getElementById("themeBtn").addEventListener("click", () => {
+  themeIdx = (themeIdx + 1) % 3; store.set("theme", themes[themeIdx] || ""); applyTheme();
+  if (S.map === "us") renderMap();
+});
+let rz;
+new ResizeObserver(() => { clearTimeout(rz); rz = setTimeout(() => { if (S.map !== "us") renderMap(); }, 150); }).observe(document.getElementById("mapBox"));
+
+/* ── 啟動 ── */
+applyTheme(); syncColorBtn(); renderMap();
+loadCrypto(); loadFeed();
+setInterval(loadCrypto, 60 * 1000);
+setInterval(loadFeed, 2 * 60 * 1000);
+setInterval(() => { renderFeedAge(); }, 30 * 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { loadCrypto(); loadFeed(); } });
+</script>
+</body>
+</html>
