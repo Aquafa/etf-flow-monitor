@@ -39,7 +39,7 @@ SEV_ORDER = {"critical": 3, "serious": 2, "warn": 1, "ok": 0}
 CLUSTERS = [
     ("東亞／台海情勢", ["EWT", "EWY", "EWJ", "MCHI", "EWH"]),
     ("供應鏈移轉（China+1）", ["INDA", "VNM", "EIDO", "THD", "EPHE", "EWM"]),
-    ("歐洲／俄烏與能源", ["EWG", "EPOL", "EWQ", "EWU", "NORW"]),
+    ("歐洲／俄烏與能源", ["EWG", "EPOL", "EWQ", "EWU", "ENOR"]),
     ("中東情勢", ["EIS", "KSA", "TUR"]),
     ("美元資產避險", ["SPY"]),
 ]
@@ -129,7 +129,7 @@ def compute(btc, eth, stocks):
             rows = [{"total": r["flow"]} for r in s["rows"]]
             trends.append(analyze_series(s["name"] + "（區域）", rows, alerts, quiet=True))
         for c in stocks["countries"]:
-            if c.get("flow1m") is None:  # 2026-11-30 起自行累積,歷史不足
+            if c.get("flow1m") is None:  # 發行商資料抓取失敗
                 continue
             pct = (c["flow1m"] / c["aum"] * 100) if c["aum"] > 0 else 0
             if pct <= -6 and abs(c["flow1m"]) >= 100:
@@ -172,7 +172,7 @@ def compute(btc, eth, stocks):
         for name, tickers in CLUSTERS:
             ms = [by[t] for t in tickers if t in by and by[t].get("flow1w") is not None and by[t].get("flow1m") is not None]
             if not ms:
-                clusters.append(("ok", name, "—", "資料累積中（約 1 個月後才有週／月比較）。"))
+                clusters.append(("ok", name, "—", "資料暫缺（發行商資料抓取失敗）。"))
                 continue
             w = sum(c["flow1w"] for c in ms)
             m = sum(c["flow1m"] for c in ms)
@@ -258,8 +258,8 @@ def build_html(btc, eth, stocks, alerts, trends, clusters, appetite, crypto7, ci
             stale += (f'<p style="color:#8a6100;font-size:12px">股市資料部分來源失敗：{"；".join(stocks["errors"])}</p>')
         pending = [c for c in stocks["countries"] if c.get("flow1m") is None]
         if pending:
-            stale += (f'<p style="color:#52514e;font-size:12px">股市資金流自 2026-11-30 起改用 iShares／State Street 官方資料自行計算，'
-                      f'{len(pending)} 國月資料累積中（約 1 個月後齊全；SPY 有完整歷史）。</p>')
+            stale += (f'<p style="color:#8a6100;font-size:12px">股市資金流（iShares／State Street 官方資料自行計算）'
+                      f'有 {len(pending)} 國月資料暫缺：{"、".join(c["country"] for c in pending)}。</p>')
     tile = lambda label, v: (
         f'<td style="border:1px solid #e1e0d9;border-radius:8px;padding:10px 14px">'
         f'<div style="font-size:12px;color:#898781">{label}</div>'
