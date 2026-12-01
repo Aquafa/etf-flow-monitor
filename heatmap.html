@@ -338,6 +338,12 @@ function cryptoOk(c) {
   if (STABLE.has(s) || /wrapped|staked|bridged|restaked|liquid staking/i.test(c.name)) return false;
   if (WRAPPED.test(s) && !["btc", "eth", "sol", "bnb"].includes(s)) return false;
   if (c.current_price > 0.97 && c.current_price < 1.03 && /usd|eur/i.test(s)) return false;
+  // 黃金代幣(XAUT/PAXG)、掛鉤資產/RWA(房貸 FIGR_HELOC、USDY、貨幣基金…)不是幣圈行情,混進來只是一堆不動的格子
+  if (["xaut", "paxg", "figr_heloc"].includes(s) || /gold|heloc|treasur|money market|overnight/i.test(c.name)) return false;
+  const d24 = Math.abs(c.price_change_percentage_24h_in_currency || 0), d7 = Math.abs(c.price_change_percentage_7d_in_currency || 0);
+  // 價格在 1 附近且一天、一週都幾乎不動＝掛鉤資產(USDY 1.15、歐元基金 1.11…,新穩定幣名單跟不上靠這條擋)
+  // 一定要加價格條件:BTC 平盤日 24h/7d 也可能都 <0.5%,曾因此被誤刪
+  if (c.current_price > 0.9 && c.current_price < 1.25 && d24 < 0.5 && d7 < 0.5) return false;
   return true;
 }
 async function loadCrypto() {
@@ -346,7 +352,7 @@ async function loadCrypto() {
     if (!r.ok) throw new Error("CoinGecko HTTP " + r.status);
     const d = await r.json();
     S.crypto = {
-      src: "CoinGecko・方塊大小＝市值", windows: ["1h", "24h", "7d"],
+      src: "CoinGecko・方塊大小＝市值（取平方根縮放：照原比例 BTC 會佔三分之二、小幣看不到；滑鼠移上去看實際市值）", windows: ["1h", "24h", "7d"],
       items: d.filter(cryptoOk).slice(0, 60).map(c => ({
         sym: c.symbol.toUpperCase(), name: c.name, v: c.market_cap, p: c.current_price, id: c.id,
         ch: { "1h": c.price_change_percentage_1h_in_currency, "24h": c.price_change_percentage_24h_in_currency, "7d": c.price_change_percentage_7d_in_currency },
@@ -359,7 +365,7 @@ async function loadCrypto() {
       const d = await r.json();
       const lev = /(UP|DOWN|BULL|BEAR)USDT$/;
       S.crypto = {
-        src: "幣安（CoinGecko 暫時失敗）・方塊大小＝24h 成交額", windows: ["24h"],
+        src: "幣安（CoinGecko 暫時失敗）・方塊大小＝24h 成交額（取平方根縮放）", windows: ["24h"],
         items: d.filter(t => t.symbol.endsWith("USDT") && !lev.test(t.symbol))
           .map(t => ({ sym: t.symbol.slice(0, -4), v: +t.quoteVolume, p: +t.lastPrice, ch: { "24h": +t.priceChangePercent } }))
           .filter(t => !STABLE.has(t.sym.toLowerCase()) && !(t.p > 0.97 && t.p < 1.03))
@@ -442,9 +448,9 @@ function renderMap() {
     note.textContent = S.crypto.src;
     box.innerHTML = '<div class="tm"></div>';
     drawTreemap(box.firstChild, [{ items: S.crypto.items.map(c => ({
-      v: c.v, label: c.sym, chg: c.ch[w],
+      v: Math.sqrt(c.v), label: c.sym, chg: c.ch[w],
       href: c.id ? "https://www.coingecko.com/coins/" + c.id : "https://www.binance.com/zh-TC/trade/" + c.sym + "_USDT",
-      title: `${c.name || c.sym}　$${fmtNum(c.p)}\n1h ${fmtPct(c.ch["1h"])}　24h ${fmtPct(c.ch["24h"])}　7d ${fmtPct(c.ch["7d"])}`,
+      title: `${c.name || c.sym}　$${fmtNum(c.p)}　${c.id ? "市值" : "24h 成交額"} $${(c.v / 1e9).toFixed(c.v >= 1e11 ? 0 : 1)}B\n1h ${fmtPct(c.ch["1h"])}　24h ${fmtPct(c.ch["24h"])}　7d ${fmtPct(c.ch["7d"])}`,
     })) }], max);
     legend(max);
     return;
